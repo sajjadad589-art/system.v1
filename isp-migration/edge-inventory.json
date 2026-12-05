@@ -1,0 +1,305 @@
+{
+  "reference": "version and deploy metadata only; no source secrets or production records",
+  "git_release": "b39d6d499200fd600cd626e08013dbcf4fde5e00",
+  "functions": [
+    {
+      "slug": "isp-control-assets",
+      "version": 1,
+      "verify_jwt": false,
+      "artifact_checksum": "11f4a69a263c8683323c0631168ade0201914734a884f278681a4c7bea108ec2",
+      "files": [
+        "index.ts"
+      ],
+      "env_names": [],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-messenger-webhook",
+      "version": 1,
+      "verify_jwt": false,
+      "artifact_checksum": "95dad9a7bdfc7495ae00b72529da124e6892db0a1e2e3f792a2046e91db21fa0",
+      "files": [
+        "index.ts",
+        "deno.json"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-telegram-test",
+      "version": 4,
+      "verify_jwt": false,
+      "artifact_checksum": "89cf498007c1ec05ef104716467cec2734dc5fcbd33d3dfebb152203bfb6aede",
+      "files": [
+        "index.ts",
+        "deno.json"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-router-control",
+      "version": 7,
+      "verify_jwt": true,
+      "artifact_checksum": "52b1bbba38c7d05021e6810dd60d7c8c71889429ecaf0cb44e3877cf185a328f",
+      "files": [
+        "isp-router-control.ts"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-router-traffic-sync",
+      "version": 4,
+      "verify_jwt": false,
+      "artifact_checksum": "93ded91ce1cd8e2223455ab466d99fc794356832adcb11f743ebb07d3e1c4137",
+      "files": [
+        "index.ts"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-control-pwa-test",
+      "version": 1,
+      "verify_jwt": false,
+      "artifact_checksum": "79f151f5eca63713df551c40fa2e22a6a1590f05ea34dc7eac866c1a9face939",
+      "files": [
+        "index.ts"
+      ],
+      "env_names": [],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-on-demand-probe",
+      "version": 1,
+      "verify_jwt": false,
+      "artifact_checksum": "391ca226e5bf5da8c3270674e2b43abbf29b7629d4b3a38161a18f86b9f650af",
+      "files": [
+        "index.ts"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-router-monitor",
+      "version": 16,
+      "verify_jwt": false,
+      "artifact_checksum": "e728bfb32d38c94ca863ffc3c9aae748ad9bba6be974c99b144697c18462c995",
+      "files": [
+        "index.ts",
+        "ping-evidence.ts",
+        "deno.json"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-network-probe-ingest",
+      "version": 4,
+      "verify_jwt": false,
+      "artifact_checksum": "038aac3679f7cddf2bbd760df98bf87df9c1a93d3d1194274a702afef3eaf88f",
+      "files": [
+        "index.ts",
+        "deno.json"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-selective-monitor",
+      "version": 1,
+      "verify_jwt": false,
+      "artifact_checksum": "69e20a8877ae1ecfc4fb9677c6db288e26884bb1b4cc54cf7f7575d29665df02",
+      "files": [
+        "index.ts",
+        "model.mjs"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-management-v4",
+      "version": 2,
+      "verify_jwt": false,
+      "artifact_checksum": "47a9ad0908ac5542aebb291ff771ac9e89edaa7355139c0b180bd607f89d8c74",
+      "files": [
+        "index.ts"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-router-subscriber-sync",
+      "version": 5,
+      "verify_jwt": false,
+      "artifact_checksum": "2f749d75435153d67ace515543d63693185dfc4f3a68df9d73cf1b36297960d0",
+      "files": [
+        "index.ts",
+        "deno.json"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-router-control-result",
+      "version": 2,
+      "verify_jwt": false,
+      "artifact_checksum": "195f5f53a28e20ee985d8f26c73d68f16b189700074c4332a03c6db3db4cbaf7",
+      "files": [
+        "isp-router-control-result.ts",
+        "capability.ts"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-router-heartbeat",
+      "version": 6,
+      "verify_jwt": false,
+      "artifact_checksum": "402f1f770a6845be1791657a4859e08c70401960a92da2a2fc6e98825c7a9403",
+      "files": [
+        "index.ts",
+        "deno.json"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-control-app",
+      "version": 21,
+      "verify_jwt": false,
+      "artifact_checksum": "075c0240e31b7eee4f30294d7da2be3b23639bc17addd9e7bc7f84eca007d2dc",
+      "files": [
+        "index.ts"
+      ],
+      "env_names": [],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-router-commands",
+      "version": 27,
+      "verify_jwt": false,
+      "artifact_checksum": "1a2fd6c31ad405a275b1dd0cad532ea97d54cbcd1a7d8ad1ed1ea84873f7125d",
+      "files": [
+        "isp-router-commands.ts",
+        "remote-script.ts",
+        "capability.ts",
+        "deno.json"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-site-check",
+      "version": 1,
+      "verify_jwt": false,
+      "artifact_checksum": "390ff7e30bac3d2e9a7aa48ace0415f5c4a86aac50cf684efe18bbbe2a2882fc",
+      "files": [
+        "index.ts"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-app-probes",
+      "version": 1,
+      "verify_jwt": false,
+      "artifact_checksum": "a7e35e5be410542a9c625311ceb3a8e902efe5d906c5b4a3c061fd466fa9f16a",
+      "files": [
+        "index.ts"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-router-channel-v3",
+      "version": 2,
+      "verify_jwt": false,
+      "artifact_checksum": "88f82710e916116a136e6d03d3e69e6a3e41d2c3c1f3c763a16662611707b139",
+      "files": [
+        "index.ts",
+        "protocol.mjs"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-messenger-test",
+      "version": 4,
+      "verify_jwt": false,
+      "artifact_checksum": "30c5d5d67ba4249d3e70b71a19703f3c98709c3ab6eb53bfd49b1d4158e490f2",
+      "files": [
+        "index.ts",
+        "deno.json"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    },
+    {
+      "slug": "isp-subscriber-sync",
+      "version": 5,
+      "verify_jwt": false,
+      "artifact_checksum": "5d0c8f12d42af811e9e96d2d8cd98e0532faa76c57beee80976805bcc132824b",
+      "files": [
+        "index.ts"
+      ],
+      "env_names": [
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_URL"
+      ],
+      "recovered_in_readonly_api": true
+    }
+  ]
+}
