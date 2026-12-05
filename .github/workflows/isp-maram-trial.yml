@@ -1,0 +1,41 @@
+name: ISP Maram trial
+on:
+  push:
+    branches: [codex/isp-maram-monitor-v1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  staging-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Run isolated HTTP contract tests
+        working-directory: maram-monitor
+        run: python3 -m unittest -v
+      - name: Build and verify non-root container and volume
+        run: |
+          set -euo pipefail
+          docker build -t isp-maram-trial:ci maram-monitor
+          docker volume create isp-maram-ci >/dev/null
+          trap 'docker rm -f isp-maram-ci >/dev/null 2>&1 || true; docker volume rm isp-maram-ci >/dev/null 2>&1 || true' EXIT
+          # This service uses only locally generated CI fixture credentials.
+          export ISP_STAGE_USER=fixture
+          export ISP_STAGE_PASSWORD="$(openssl rand -hex 24)"
+          export ISP_STAGE_INGEST_TOKEN="$(openssl rand -hex 24)"
+          start() {
+            docker run -d --name isp-maram-ci -p 127.0.0.1:19181:8080 -v isp-maram-ci:/data \
+              -e ISP_STAGE_USER -e ISP_STAGE_PASSWORD -e ISP_STAGE_INGEST_TOKEN isp-maram-trial:ci >/dev/null
+            curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:19181/healthz >/dev/null
+          }
+          start
+          test "$(docker exec isp-maram-ci id -u)" = "10001"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:19181/)" = "401"
+          curl -fsS -H "Authorization: Bearer ${ISP_STAGE_INGEST_TOKEN}" -H 'Content-Type: application/json' \
+            -d '{"device":"demo-rb1100","cpu_percent":42,"ram_percent":37,"uptime_seconds":1234}' \
+            http://127.0.0.1:19181/api/demo/sample >/dev/null
+          docker rm -f isp-maram-ci >/dev/null
+          start
+          curl -fsS -u "$ISP_STAGE_USER:$ISP_STAGE_PASSWORD" http://127.0.0.1:19181/api/telemetry | python3 -c 'import json,sys; d=json.load(sys.stdin); assert any(r["device"]=="demo-rb1100" and r["cpu_percent"]==42 for r in d["devices"])'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:19181/functions/v1/isp-router-commands)" = "404"
