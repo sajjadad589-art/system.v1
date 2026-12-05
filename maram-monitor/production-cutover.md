@@ -1,6 +1,6 @@
 # Production migration readiness (read-only inventory)
 
-On 2026-12-05, source inspection found 42 application tables across the public/private schemas and 21 deployed Edge Functions. This is not an export and includes no data or credentials.
+On 2026-12-05, source inspection found 43 application tables across the public/private schemas and 21 deployed Edge Functions. This is not an export and includes no data or credentials.
 
 The current Maram candidate covers only synthetic monitoring. To replace the live ISP Control site, keep two independent acceptance tracks: authenticated business workflows and read-only router visibility. No control or messaging on either track until separately accepted.
 
