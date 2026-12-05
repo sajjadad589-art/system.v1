@@ -20,10 +20,11 @@ class StagingTest(unittest.TestCase):
         self.now=1700000000
         self.origin='https://isp.example.test'
         self.sample={'device':'demo-rb951','cpu_percent':22.5,'ram_percent':35,'uptime_seconds':400}
+        self.rb951_key=None
         self.start()
 
     def start(self):
-        server=make_server(('127.0.0.1',0),self.path,self.pin,self.secret,self.key,self.origin,lambda:self.now)
+        server=make_server(('127.0.0.1',0),self.path,self.pin,self.secret,self.key,self.origin,lambda:self.now,rb951_key=self.rb951_key)
         thread=threading.Thread(target=server.serve_forever,kwargs={'poll_interval':0.01})
         thread.start()
         self.server,self.thread=server,thread
@@ -117,3 +118,40 @@ class StagingTest(unittest.TestCase):
             make_server(('127.0.0.1',0),self.path,self.pin,'bad-secret',self.key,self.origin)
         with self.assertRaises(ValueError):
             make_server(('127.0.0.1',0),self.path,self.pin,self.secret,self.key,'http://insecure.test')
+
+    def test_pilot_is_disabled_by_default_and_requires_separate_token(self):
+        path='/api/pilot/rb951/telemetry'
+        def post(key, sample):
+            return self.request(path,'POST',{'Authorization':'Bearer '+key,
+                'Content-Type':'application/json'},json.dumps(sample))[0]
+        sample={k:v for k,v in self.sample.items() if k!='device'}
+        self.assertEqual(post(self.key,sample),404)
+        self.stop()
+        self.rb951_key='r'*48
+        self.start()
+        self.assertEqual(post(self.key,sample),401)
+        self.assertEqual(post(self.rb951_key,{**sample,'device':'RB951'}),400)
+        self.assertEqual(post(self.rb951_key,{**sample,'command':'none'}),400)
+        self.assertEqual(post(self.rb951_key,sample),200)
+        self.assertEqual(post(self.rb951_key,sample),429)
+        self.stop()
+        self.start()
+        self.assertEqual(post(self.rb951_key,sample),429)
+        self.assertEqual(self.request('/api/telemetry')[0],401)
+        session=self.session()
+        result=json.loads(self.request('/api/telemetry',headers=session)[2])
+        self.assertEqual(result['mode'],'pilot-read-only')
+        rows={row['device']:row for row in result['devices']}
+        self.assertEqual(rows['RB951']['source'],'rb951-pilot')
+        self.assertEqual(rows['RB951']['cpu_percent'],22.5)
+        self.assertEqual(rows['demo-rb951']['state'],'waiting')
+        self.now+=181
+        rows=json.loads(self.request('/api/telemetry',headers=session)[2])['devices']
+        self.assertEqual(rows[-1]['state'],'stale')
+        self.assertIsNone(rows[-1]['cpu_percent'])
+        self.assertEqual(post(self.rb951_key,sample),200)
+
+    def test_pilot_cannot_share_demo_token(self):
+        with self.assertRaises(ValueError):
+            make_server(('127.0.0.1',0),self.path,self.pin,self.secret,self.key,self.origin,
+                        rb951_key=self.key)

@@ -59,3 +59,25 @@ substitute for each other and that legacy command endpoints return 404. Run loca
 5. Switch only after monitoring, authentication, data consistency and rollback checks pass.
    Rollback must not reactivate stale queues. Keep controls and outbound messaging disabled
    by default until a separate acceptance check and explicit approval.
+
+## Opt-in RB951 read-only pilot
+
+The pilot is off by default. To enable its receiver, configure `ISP_RB951_TELEMETRY_TOKEN`
+with a dedicated random base64url runtime secret (32–128 characters) and redeploy only this application.
+Do not reuse the demo key, an old Supabase device token, or the login secrets. Keep the independently
+verified HTTPS URL and persistent volume.
+
+The only new operation is `POST /api/pilot/rb951/telemetry` with its own Bearer token and
+`application/json` containing exactly `cpu_percent`, `ram_percent`, and `uptime_seconds` as numbers
+(uptime an integer in seconds). The receiver assigns the fixed RB951 identity and a server timestamp.
+Use a 60-second interval for any later approved reporter. Samples less than 30 seconds apart
+receive 429; a sample older than 180 seconds is stale, not evidence of a service outage. Real
+pilot samples use separate storage and never overwrite demo samples. Reverse-proxy routing only,
+no command polling/dispatch, firewall changes, subscriber information or production credential migration.
+
+Before onboarding, confirm the exact RB951 RouterOS version and a client path that verifies the
+HTTPS certificate. Do not downgrade or disable certificate validation. First observe one verified
+report and compare CPU/RAM against the trusted local management view. Do not replace existing
+scripts, destinations, or schedulers as part of the first test. Roll back the isolated receiver by
+removing this runtime variable and redeploying; remove any separately authorized reporter at its
+source. This does not retire production Supabase.

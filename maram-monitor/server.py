@@ -16,7 +16,9 @@ from urllib.parse import parse_qs, urlsplit
 from auth import Auth, SESSION_TTL
 
 DEVICES = ('demo-rb951', 'demo-rb1100')
-FIELDS = {'device', 'cpu_percent', 'ram_percent', 'uptime_seconds'}
+METRICS = {'cpu_percent', 'ram_percent', 'uptime_seconds'}
+FIELDS = METRICS | {'device'}
+RB951_GAP = 30
 MAX_BODY = 512
 STALE_AFTER = 180
 
@@ -26,16 +28,22 @@ def digest(value):
 def db(path):
     return sqlite3.connect(path, timeout=2)
 
-def make_server(address, path, pin, secret, key, origin, now=time.time):
+def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_key=None):
     u=urlsplit(origin)
     if u.scheme!='https' or not u.hostname or u.username or u.password or u.path or u.query or u.fragment or origin!=f'https://{u.netloc}':
         raise ValueError('Set the exact HTTPS ISP_STAGE_ORIGIN, without a trailing slash')
     if not re.fullmatch(r'[A-Za-z0-9_-]{32,128}', key) or hmac.compare_digest(secret,key):
         raise ValueError('Set a separate random URL-safe ingestion token')
+    if rb951_key is not None and (not re.fullmatch(r'[A-Za-z0-9_-]{32,128}',rb951_key)
+            or hmac.compare_digest(rb951_key,key) or hmac.compare_digest(rb951_key,secret)):
+        raise ValueError('Set a dedicated RB951 telemetry token, different from both staging secrets')
+    pilot = digest('Bearer '+rb951_key) if rb951_key is not None else None
     auth=Auth(path,pin,secret,now)
     with closing(db(path)) as c, c:
         c.execute('''CREATE TABLE IF NOT EXISTS latest_demo (
             device TEXT PRIMARY KEY, cpu REAL, ram REAL, uptime INTEGER, received REAL)''')
+        c.execute('''CREATE TABLE IF NOT EXISTS latest_rb951 (
+            id INTEGER PRIMARY KEY CHECK(id=1), cpu REAL, ram REAL, uptime INTEGER, received REAL)''')
     bearer = digest('Bearer '+key)
 
     class Handler(BaseHTTPRequestHandler):
@@ -110,21 +118,23 @@ def make_server(address, path, pin, secret, key, origin, now=time.time):
                     return
                 with closing(db(path)) as c:
                     observed = {r[0]:r[1:] for r in c.execute('SELECT device,cpu,ram,uptime,received FROM latest_demo')}
+                    if pilot is not None:
+                        observed['RB951'] = c.execute('SELECT cpu,ram,uptime,received FROM latest_rb951 WHERE id=1').fetchone()
             except sqlite3.Error:
                 self.send_content(503, {'error':'store_unavailable'})
                 return
             rows = []
-            for device in DEVICES:
+            for device in DEVICES + (('RB951',) if pilot is not None else ()):
                 sample = observed.get(device)
                 fresh = sample and 0 <= now()-sample[3] <= STALE_AFTER
-                rows.append({'device':device,
+                rows.append({'device':device, 'source':'rb951-pilot' if device=='RB951' else 'synthetic',
                              'state':'recent' if fresh else ('stale' if sample else 'waiting'),
                              'observed_at':datetime.fromtimestamp(sample[3], timezone.utc).isoformat() if sample else None,
                              'cpu_percent':sample[0] if fresh else None,
                              'ram_percent':sample[1] if fresh else None,
                              'uptime_seconds':sample[2] if fresh else None})
             if self.path == '/api/telemetry':
-                self.send_content(200, {'mode':'synthetic-only', 'devices':rows})
+                self.send_content(200, {'mode':'pilot-read-only' if pilot is not None else 'synthetic-only', 'devices':rows})
                 return
             def label(r):
                 if r['state'] != 'recent':
@@ -135,11 +145,12 @@ def make_server(address, path, pin, secret, key, origin, now=time.time):
                             '</small></article>' for r in rows)
             page = '''<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="30">
 <title>ISP Control | تجربة مرام</title><style>
 body{font:1.1rem system-ui;background:#111b2b;color:#e4f1ff;max-width:42rem;margin:2rem auto;padding:1rem}
 article{background:#1a293f;border-radius:1rem;padding:1rem;margin:1rem 0}h2{text-align:right}a{color:#a5daff}
 </style><h1>ISP Control على مرام</h1>
-<p>نسخة اختبار ببيانات وهمية. لا تعرض حالة البرج الفعلية، ولا ترسل أوامر لأي راوتر.</p>
+<p>نسخة مراقبة للقراءة فقط، ولا ترسل أوامر لأي راوتر. الأجهزة التي تبدأ بـ demo بياناتها تجريبية. فقدان العينة لا يثبت انقطاع الإنترنت.</p>
 '''+cards+'<p><a href="/">تحديث القياسات</a></p><form method="post" action="/logout"><button>تسجيل الخروج</button></form></html>'
             self.send_content(200, page, content='text/html')
 
@@ -179,10 +190,16 @@ article{background:#1a293f;border-radius:1rem;padding:1rem;margin:1rem 0}h2{text
                 except sqlite3.Error:
                     self.send_content(503,{'error':'store_unavailable'})
                 return
-            if self.path != '/api/demo/sample':
+            if self.path == '/api/demo/sample':
+                device='demo'
+                expected=bearer
+            elif self.path == '/api/pilot/rb951/telemetry' and pilot is not None:
+                device='rb951'
+                expected=pilot
+            else:
                 self.send_content(404, {'error':'not_found'})
                 return
-            if not self.authorized(bearer):
+            if not self.authorized(expected):
                 self.send_content(401, {'error':'authentication_required'})
                 return
             lengths = self.headers.get_all('Content-Length', [])
@@ -193,7 +210,9 @@ article{background:#1a293f;border-radius:1rem;padding:1rem;margin:1rem 0}h2{text
                 return
             try:
                 data = json.loads(self.rfile.read(int(size)))
-                if type(data) is not dict or set(data)!=FIELDS or data['device'] not in DEVICES:
+                if type(data) is not dict or set(data)!=(FIELDS if device=='demo' else METRICS):
+                    raise ValueError()
+                if device=='demo' and data['device'] not in DEVICES:
                     raise ValueError()
                 if not all(type(data[k]) in (int,float) and 0<=data[k]<=100 and math.isfinite(data[k])
                            for k in ('cpu_percent','ram_percent')):
@@ -205,12 +224,23 @@ article{background:#1a293f;border-radius:1rem;padding:1rem;margin:1rem 0}h2{text
                 return
             try:
                 with closing(db(path)) as c, c:
-                    c.execute('''INSERT INTO latest_demo VALUES (?, ?, ?, ?, ?)
-                        ON CONFLICT(device) DO UPDATE SET cpu=excluded.cpu, ram=excluded.ram,
-                        uptime=excluded.uptime, received=excluded.received''',
-                        (data['device'],data['cpu_percent'],data['ram_percent'],data['uptime_seconds'],now()))
+                    values=(data['cpu_percent'],data['ram_percent'],data['uptime_seconds'],now())
+                    if device=='demo':
+                        c.execute('''INSERT INTO latest_demo VALUES (?, ?, ?, ?, ?)
+                            ON CONFLICT(device) DO UPDATE SET cpu=excluded.cpu, ram=excluded.ram,
+                            uptime=excluded.uptime, received=excluded.received''', (data['device'],*values))
+                        accepted=True
+                    else:
+                        changed=c.execute('''INSERT INTO latest_rb951 VALUES (1, ?, ?, ?, ?)
+                            ON CONFLICT(id) DO UPDATE SET cpu=excluded.cpu, ram=excluded.ram,
+                            uptime=excluded.uptime, received=excluded.received
+                            WHERE excluded.received-latest_rb951.received>=?''', (*values,RB951_GAP))
+                        accepted=changed.rowcount==1
             except sqlite3.Error:
                 self.send_content(503, {'error':'store_unavailable'})
+                return
+            if not accepted:
+                self.send_content(429,{'error':'sample_too_soon'},headers=(('Retry-After',str(RB951_GAP)),))
                 return
             self.send_content(200, {'status':'accepted'})
 
@@ -224,4 +254,5 @@ if __name__ == '__main__':
     os.umask(0o077)
     make_server(('0.0.0.0', 8080), os.environ.get('ISP_STAGE_DB','/data/stage.sqlite3'),
                 os.environ['ISP_STAGE_PIN'], os.environ['ISP_STAGE_TOTP_SECRET'],
-                os.environ['ISP_STAGE_INGEST_TOKEN'], os.environ['ISP_STAGE_ORIGIN']).serve_forever()
+                os.environ['ISP_STAGE_INGEST_TOKEN'], os.environ['ISP_STAGE_ORIGIN'],
+                rb951_key=os.environ.get('ISP_RB951_TELEMETRY_TOKEN')).serve_forever()
