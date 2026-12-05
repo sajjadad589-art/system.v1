@@ -10,7 +10,7 @@
 
     <nav class="nav">
       <form method="get" action="/"><button data-page="dashboard" <!-- ACTIVE_dashboard -->><span class="nav-ico">⌂</span>الرئيسية</button></form>
-      <button data-page="active" disabled title="بعده غير مربوط بمرام"><span class="nav-ico">♙</span>إدارة المشتركين</button>
+      <form method="get" action="/subscribers"><button data-page="active" <!-- ACTIVE_active -->><span class="nav-ico">♙</span>إدارة المشتركين</button></form>
       <button data-page="online" disabled title="بعده غير مربوط بمرام"><span class="nav-ico">◉</span>المشتركون المتصلون</button>
       <button data-page="packages" disabled title="بعده غير مربوط بمرام"><span class="nav-ico">▰</span>الاشتراكات والباقات</button>
       <form method="get" action="/devices"><button data-page="devices" <!-- ACTIVE_devices -->><span class="nav-ico">⌁</span>الأجهزة والراوترات</button></form>
@@ -47,7 +47,7 @@
   </main>
   <nav id="bottomNav" class="bottom-nav">
     <form method="get" action="/"><button data-page="dashboard" <!-- ACTIVE_dashboard -->><span class="bn-icon">⌂</span><span>الرئيسية</span></button></form>
-    <button data-page="active" disabled title="بعده غير مربوط بمرام"><span class="bn-icon">♙</span><span>المشتركين</span></button>
+    <form method="get" action="/subscribers"><button data-page="active" <!-- ACTIVE_active -->><span class="bn-icon">♙</span><span>المشتركين</span></button></form>
     <form method="get" action="/devices"><button data-page="devices" <!-- ACTIVE_devices -->><span class="bn-icon">⌁</span><span>الأجهزة</span></button></form>
     <button data-page="payments" disabled title="بعده غير مربوط بمرام"><span class="bn-icon">▥</span><span>المدفوعات</span></button>
     <button data-page="settings" disabled title="بعده غير مربوط بمرام"><span class="bn-icon">•••</span><span>المزيد</span></button>

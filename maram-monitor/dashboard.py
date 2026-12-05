@@ -27,12 +27,12 @@ def summary(real):
     cards=[]
     fresh=sum(r['state']=='recent' for r in real)
     for key,icon,title,caption,color in SECTIONS:
-        devices=key=='devices'
+        target={'devices':'/devices','active':'/subscribers'}.get(key)
         cards.append(
-            '<div class="section-entry '+color+'"'+('' if devices else ' aria-disabled="true"')+'><div>'+
+            '<div class="section-entry '+color+'"'+('' if target else ' aria-disabled="true"')+'><div>'+
             '<div class="section-icon">'+icon+'</div><h3>'+title+'</h3><p>'+caption+'</p></div>'+
-            ('<form method="get" action="/devices"><button class="btn small">فتح القسم</button></form>'
-             if devices else '<div class="open-link">غير مربوط بمرام بعد</div>')+'</div>'
+            ('<form method="get" action="'+target+'"><button class="btn small">فتح القسم</button></form>'
+             if target else '<div class="open-link">غير مربوط بمرام بعد</div>')+'</div>'
         )
     return heading('مرحباً بك في ISP Control','نسخة مرام الاختبارية · المراقبة فقط')+(
         '<div class="section-grid">'+''.join(cards)+'</div>'+
@@ -71,12 +71,12 @@ def devices(real,demos):
         ''.join(map(card,demos))+'</div></div>'
     )
 
-def render_dashboard(rows,page='dashboard'):
+def render_dashboard(rows,page='dashboard',override=None):
     real=[r for r in rows if r['source']=='rb951-pilot']
     demos=[r for r in rows if r['source']=='synthetic']
-    content=devices(real,demos) if page=='devices' else summary(real)
+    content=override if override is not None else (devices(real,demos) if page=='devices' else summary(real))
     shell=SHELL.replace('<!-- CONTENT -->',content)
-    for tab in ('dashboard','devices'):
+    for tab in ('dashboard','devices','active'):
         shell=shell.replace('<!-- ACTIVE_'+tab+' -->','class="active" aria-current="page"' if tab==page else '')
     return ('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">'+
             '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'+

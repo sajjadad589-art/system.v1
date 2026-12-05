@@ -21,10 +21,11 @@ class StagingTest(unittest.TestCase):
         self.origin='https://isp.example.test'
         self.sample={'device':'demo-rb951','cpu_percent':22.5,'ram_percent':35,'uptime_seconds':400}
         self.rb951_key=None
+        self.allow_import=False
         self.start()
 
     def start(self):
-        server=make_server(('127.0.0.1',0),self.path,self.pin,self.secret,self.key,self.origin,lambda:self.now,rb951_key=self.rb951_key)
+        server=make_server(('127.0.0.1',0),self.path,self.pin,self.secret,self.key,self.origin,lambda:self.now,rb951_key=self.rb951_key,allow_import=self.allow_import)
         thread=threading.Thread(target=server.serve_forever,kwargs={'poll_interval':0.01})
         thread.start()
         self.server,self.thread=server,thread
@@ -167,3 +168,30 @@ class StagingTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             make_server(('127.0.0.1',0),self.path,self.pin,self.secret,self.key,self.origin,
                         rb951_key=self.key)
+
+    def test_subscriber_snapshot_is_private_and_rejects_secrets(self):
+        path='/subscribers/import'
+        raw={'as_of':'2026-12-05T12:01:00Z','subscribers':[{
+            'id':'33cc0000-0000-4000-a000-000000000010','name':'<b>Fixture</b>','package':'Basic',
+            'account_status':'ACTIVE','subscription_status':None,'expires_at':None}]}
+        form=urlencode({'snapshot':json.dumps(raw)})
+        headers={'Origin':self.origin,'Content-Type':'application/x-www-form-urlencoded'}
+        self.assertEqual(self.request(path,'POST',headers,form)[0],404)
+        self.stop()
+        self.allow_import=True
+        self.start()
+        self.assertEqual(self.request('/subscribers')[1]['Location'],'/login')
+        self.assertEqual(self.request(path,'POST',headers,form)[0],401)
+        cookie=self.session()
+        self.assertEqual(self.request(path,'POST',{**headers,**cookie,'Origin':'https://else.test'},form)[0],403)
+        self.assertEqual(self.request(path,'POST',{**headers,**cookie},form)[0],303)
+        self.stop()
+        self.start()
+        status,_,body=self.request('/subscribers',headers=cookie)
+        self.assertEqual(status,200)
+        self.assertIn(b'&lt;b&gt;Fixture&lt;/b&gt;',body)
+        self.assertNotIn(raw['subscribers'][0]['id'].encode(),body)
+        raw['subscribers'][0]['pppoe_password']='fake'
+        rejected=urlencode({'snapshot':json.dumps(raw)})
+        self.assertEqual(self.request(path,'POST',{**headers,**cookie},rejected)[0],400)
+        self.assertIn(b'&lt;b&gt;Fixture&lt;/b&gt;',self.request('/subscribers',headers=cookie)[2])

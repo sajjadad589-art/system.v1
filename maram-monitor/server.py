@@ -15,6 +15,7 @@ import time
 from urllib.parse import parse_qs, urlsplit
 from auth import Auth, SESSION_TTL
 from dashboard import CSS, render_dashboard
+from subscribers import Snapshot, render_subscribers, LIMIT as SNAPSHOT_LIMIT
 
 DEVICES = ('demo-rb951', 'demo-rb1100')
 METRICS = {'cpu_percent', 'ram_percent', 'uptime_seconds'}
@@ -29,7 +30,7 @@ def digest(value):
 def db(path):
     return sqlite3.connect(path, timeout=2)
 
-def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_key=None):
+def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_key=None, allow_import=False):
     u=urlsplit(origin)
     if u.scheme!='https' or not u.hostname or u.username or u.password or u.path or u.query or u.fragment or origin!=f'https://{u.netloc}':
         raise ValueError('Set the exact HTTPS ISP_STAGE_ORIGIN, without a trailing slash')
@@ -45,6 +46,7 @@ def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_ke
             device TEXT PRIMARY KEY, cpu REAL, ram REAL, uptime INTEGER, received REAL)''')
         c.execute('''CREATE TABLE IF NOT EXISTS latest_rb951 (
             id INTEGER PRIMARY KEY CHECK(id=1), cpu REAL, ram REAL, uptime INTEGER, received REAL)''')
+    snapshots=Snapshot(path)
     bearer = digest('Bearer '+key)
 
     class Handler(BaseHTTPRequestHandler):
@@ -110,15 +112,19 @@ def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_ke
             if self.path=='/login':
                 self.show_login()
                 return
-            if self.path not in ('/', '/devices','/api/telemetry'):
+            if self.path not in ('/', '/devices','/subscribers','/api/telemetry'):
                 self.send_content(404, {'error':'not_found'})
                 return
             try:
                 if not auth.session(self.cookie()):
-                    if self.path in ('/','/devices'):
+                    if self.path in ('/','/devices','/subscribers'):
                         self.send_content(303,{'status':'login_required'},headers=(('Location','/login'),))
                     else:
                         self.send_content(401,{'error':'authentication_required'})
+                    return
+                if self.path=='/subscribers':
+                    page=render_subscribers(snapshots.page(),allow_import)
+                    self.send_content(200,render_dashboard([], 'active',page),content='text/html')
                     return
                 with closing(db(path)) as c:
                     observed = {r[0]:r[1:] for r in c.execute('SELECT device,cpu,ram,uptime,received FROM latest_demo')}
@@ -143,6 +149,33 @@ def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_ke
             self.send_content(200,render_dashboard(rows,'devices' if self.path=='/devices' else 'dashboard'),content='text/html')
 
         def do_POST(self):
+            if self.path=='/subscribers/import':
+                if not allow_import:
+                    self.send_content(404,{'error':'not_enabled'})
+                    return
+                if self.headers.get_all('Origin',[])!=[origin]:
+                    self.send_content(403,{'error':'invalid_origin'})
+                    return
+                try:
+                    if not auth.session(self.cookie()):
+                        self.send_content(401,{'error':'authentication_required'})
+                        return
+                    lengths=self.headers.get_all('Content-Length',[])
+                    size=lengths[0] if len(lengths)==1 else ''
+                    if (self.headers.get('Transfer-Encoding') or self.headers.get_content_type()!='application/x-www-form-urlencoded'
+                        or not re.fullmatch(r'[0-9]{1,5}',size) or not 1<=int(size)<=SNAPSHOT_LIMIT):
+                        self.send_content(400,{'error':'invalid_request'})
+                        return
+                    f=parse_qs(self.rfile.read(int(size)).decode('ascii'),strict_parsing=True,max_num_fields=1)
+                    if set(f)!={'snapshot'} or len(f['snapshot'])!=1:
+                        raise ValueError('invalid field count')
+                    snapshots.replace(f['snapshot'][0])
+                    self.send_content(303,{'status':'imported'},headers=(('Location','/subscribers'),))
+                except (ValueError,UnicodeError,OSError,RecursionError):
+                    self.send_content(400,{'error':'invalid_snapshot'})
+                except sqlite3.Error:
+                    self.send_content(503,{'error':'store_unavailable'})
+                return
             if self.path in ('/login','/logout'):
                 if self.headers.get_all('Origin',[])!=[origin]:
                     self.send_content(403,{'error':'invalid_origin'})
@@ -243,4 +276,5 @@ if __name__ == '__main__':
     make_server(('0.0.0.0', 8080), os.environ.get('ISP_STAGE_DB','/data/stage.sqlite3'),
                 os.environ['ISP_STAGE_PIN'], os.environ['ISP_STAGE_TOTP_SECRET'],
                 os.environ['ISP_STAGE_INGEST_TOKEN'], os.environ['ISP_STAGE_ORIGIN'],
-                rb951_key=os.environ.get('ISP_RB951_TELEMETRY_TOKEN')).serve_forever()
+                rb951_key=os.environ.get('ISP_RB951_TELEMETRY_TOKEN'),
+                allow_import=os.environ.get('ISP_STAGE_SUBSCRIBER_IMPORT')=='true').serve_forever()
