@@ -1,0 +1,5 @@
+test_server.py
+__pycache__/
+README.md
+*.sqlite3
+.env*
