@@ -1,10 +1,10 @@
 """Independent ISP telemetry trial. Does not provide any router action routes."""
-import base64
 from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import hmac
 import html
+from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
@@ -12,6 +12,8 @@ import os
 import re
 import sqlite3
 import time
+from urllib.parse import parse_qs, urlsplit
+from auth import Auth, SESSION_TTL
 
 DEVICES = ('demo-rb951', 'demo-rb1100')
 FIELDS = {'device', 'cpu_percent', 'ram_percent', 'uptime_seconds'}
@@ -24,22 +26,23 @@ def digest(value):
 def db(path):
     return sqlite3.connect(path, timeout=2)
 
-def make_server(address, path, user, password, key, now=time.time):
-    if (not re.fullmatch(r'[A-Za-z0-9_-]{3,40}', user)
-        or not re.fullmatch(r'[A-Za-z0-9_-]{32,128}', password)
-        or not re.fullmatch(r'[A-Za-z0-9_-]{32,128}', key) or password == key):
-        raise ValueError('Set independent, randomly generated URL-safe staging credentials')
+def make_server(address, path, pin, secret, key, origin, now=time.time):
+    u=urlsplit(origin)
+    if u.scheme!='https' or not u.hostname or u.username or u.password or u.path or u.query or u.fragment or origin!=f'https://{u.netloc}':
+        raise ValueError('Set the exact HTTPS ISP_STAGE_ORIGIN, without a trailing slash')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{32,128}', key) or hmac.compare_digest(secret,key):
+        raise ValueError('Set a separate random URL-safe ingestion token')
+    auth=Auth(path,pin,secret,now)
     with closing(db(path)) as c, c:
         c.execute('''CREATE TABLE IF NOT EXISTS latest_demo (
             device TEXT PRIMARY KEY, cpu REAL, ram REAL, uptime INTEGER, received REAL)''')
-    basic = digest('Basic '+base64.b64encode(f'{user}:{password}'.encode()).decode())
     bearer = digest('Bearer '+key)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
             pass  # Do not log credentials, telemetry or arbitrary client-supplied paths.
 
-        def send_content(self, status, data, content='application/json', authenticate=False):
+        def send_content(self, status, data, content='application/json', headers=()):
             if content == 'application/json':
                 data = json.dumps(data, ensure_ascii=False, allow_nan=False)
             payload = data.encode()
@@ -48,16 +51,39 @@ def make_server(address, path, user, password, key, now=time.time):
             self.send_header('Content-Length', str(len(payload)))
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
-            self.send_header('Referrer-Policy', 'no-referrer')
-            self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
-            if authenticate:
-                self.send_header('WWW-Authenticate', 'Basic realm="ISP Maram staging"')
+            self.send_header('Referrer-Policy', 'same-origin')
+            self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+            for k,v in headers:
+                self.send_header(k,v)
             self.end_headers()
             self.wfile.write(payload)
 
         def authorized(self, expected):
             values = self.headers.get_all('Authorization', [])
             return len(values) == 1 and len(values[0]) <= 512 and hmac.compare_digest(digest(values[0]), expected)
+
+        def cookie(self):
+            values=self.headers.get_all('Cookie',[])
+            if len(values)!=1 or len(values[0])>4096:
+                return ''
+            try:
+                jar=SimpleCookie()
+                jar.load(values[0])
+                return jar['__Host-isp-stage'].value if '__Host-isp-stage' in jar else ''
+            except CookieError:
+                return ''
+
+        def show_login(self, status=200, note='', headers=()):
+            page='''<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>دخول ISP Control</title>
+<style>body{font:1.1rem system-ui;background:#111b2b;color:#e4f1ff;max-width:32rem;margin:2rem auto;padding:1rem}label,input,button{display:block;margin:.7rem 0}input,button{font:inherit;padding:.5rem}</style>
+<h1>دخول ISP Control</h1><p>نسخة المراقبة التجريبية</p>'''+ (
+                ('<p role="alert">'+html.escape(note)+'</p>' if note else '')+'''
+<form method="post" action="/login" autocomplete="off">
+<label>الرمز الثابت <input name="pin" required type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"></label>
+<label>رمز تطبيق المصادقة <input name="otp" required type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></label>
+<button>دخول</button></form></html>''')
+            self.send_content(status,page,content='text/html',headers=headers)
 
         def do_GET(self):
             if self.path == '/healthz':
@@ -69,13 +95,19 @@ def make_server(address, path, user, password, key, now=time.time):
                     return
                 self.send_content(200, {'status':'ok', 'mode':'demo-read-only'})
                 return
+            if self.path=='/login':
+                self.show_login()
+                return
             if self.path not in ('/', '/api/telemetry'):
                 self.send_content(404, {'error':'not_found'})
                 return
-            if not self.authorized(basic):
-                self.send_content(401, {'error':'authentication_required'}, authenticate=True)
-                return
             try:
+                if not auth.session(self.cookie()):
+                    if self.path=='/':
+                        self.send_content(303,{'status':'login_required'},headers=(('Location','/login'),))
+                    else:
+                        self.send_content(401,{'error':'authentication_required'})
+                    return
                 with closing(db(path)) as c:
                     observed = {r[0]:r[1:] for r in c.execute('SELECT device,cpu,ram,uptime,received FROM latest_demo')}
             except sqlite3.Error:
@@ -108,10 +140,45 @@ body{font:1.1rem system-ui;background:#111b2b;color:#e4f1ff;max-width:42rem;marg
 article{background:#1a293f;border-radius:1rem;padding:1rem;margin:1rem 0}h2{text-align:right}a{color:#a5daff}
 </style><h1>ISP Control على مرام</h1>
 <p>نسخة اختبار ببيانات وهمية. لا تعرض حالة البرج الفعلية، ولا ترسل أوامر لأي راوتر.</p>
-'''+cards+'<p><a href="/">تحديث القياسات</a></p></html>'
+'''+cards+'<p><a href="/">تحديث القياسات</a></p><form method="post" action="/logout"><button>تسجيل الخروج</button></form></html>'
             self.send_content(200, page, content='text/html')
 
         def do_POST(self):
+            if self.path in ('/login','/logout'):
+                if self.headers.get_all('Origin',[])!=[origin]:
+                    self.send_content(403,{'error':'invalid_origin'})
+                    return
+                try:
+                    if self.path=='/logout':
+                        auth.logout(self.cookie())
+                        self.send_content(303,{'status':'logged_out'},headers=(
+                            ('Location','/login'),('Set-Cookie','__Host-isp-stage=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict')))
+                        return
+                    lengths=self.headers.get_all('Content-Length',[])
+                    size=lengths[0] if len(lengths)==1 else ''
+                    if (self.headers.get('Transfer-Encoding') or self.headers.get_content_type()!='application/x-www-form-urlencoded'
+                        or not re.fullmatch(r'[0-9]{1,3}',size) or not 1<=int(size)<=128):
+                        self.show_login(400,'أدخل الرمزين.')
+                        return
+                    try:
+                        fields=parse_qs(self.rfile.read(int(size)).decode('ascii'), strict_parsing=True,max_num_fields=2)
+                    except (ValueError,OSError):
+                        fields={}
+                    if (set(fields)!={'pin','otp'} or any(len(vals)!=1 or not re.fullmatch(r'[0-9]{6}',vals[0]) for vals in fields.values())):
+                        self.show_login(400,'أدخل الرمزين، ستة أرقام لكل واحد.')
+                        return
+                    status,token,retry=auth.login(fields['pin'][0],fields['otp'][0])
+                    if token:
+                        self.send_content(303,{'status':'signed_in'},headers=(
+                            ('Location','/'),
+                            ('Set-Cookie',f'__Host-isp-stage={token}; Max-Age={SESSION_TTL}; Path=/; Secure; HttpOnly; SameSite=Strict')))
+                    elif retry:
+                        self.show_login(status,'محاولات كثيرة. انتظر قليلاً وحاول مرة ثانية.',(('Retry-After',str(retry)),))
+                    else:
+                        self.show_login(status,'الرمزان غير صحيحين أو رمز المصادقة مستخدم سابقاً.')
+                except sqlite3.Error:
+                    self.send_content(503,{'error':'store_unavailable'})
+                return
             if self.path != '/api/demo/sample':
                 self.send_content(404, {'error':'not_found'})
                 return
@@ -156,5 +223,5 @@ article{background:#1a293f;border-radius:1rem;padding:1rem;margin:1rem 0}h2{text
 if __name__ == '__main__':
     os.umask(0o077)
     make_server(('0.0.0.0', 8080), os.environ.get('ISP_STAGE_DB','/data/stage.sqlite3'),
-                os.environ['ISP_STAGE_USER'], os.environ['ISP_STAGE_PASSWORD'],
-                os.environ['ISP_STAGE_INGEST_TOKEN']).serve_forever()
+                os.environ['ISP_STAGE_PIN'], os.environ['ISP_STAGE_TOTP_SECRET'],
+                os.environ['ISP_STAGE_INGEST_TOKEN'], os.environ['ISP_STAGE_ORIGIN']).serve_forever()

@@ -4,26 +4,29 @@ import json
 import tempfile
 import threading
 import unittest
+from urllib.parse import urlencode
+from auth import totp
 from server import make_server
 
 class StagingTest(unittest.TestCase):
     def setUp(self):
-        self.temp=tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.path=self.temp.name+'/test.sqlite3'
-        self.now=1700000000
-        self.user='test'
-        self.password='p'*32
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path=tmp.name+'/test.sqlite3'
+        self.pin='504792'
+        self.raw=b'12345678901234567890'
+        self.secret=base64.b32encode(self.raw).decode()
         self.key='k'*32
-        self.basic='Basic '+base64.b64encode(f'{self.user}:{self.password}'.encode()).decode()
-        self.bearer='Bearer '+self.key
+        self.now=1700000000
+        self.origin='https://isp.example.test'
         self.sample={'device':'demo-rb951','cpu_percent':22.5,'ram_percent':35,'uptime_seconds':400}
         self.start()
 
     def start(self):
-        self.server=make_server(('127.0.0.1',0),self.path,self.user,self.password,self.key,lambda:self.now)
-        self.thread=threading.Thread(target=self.server.serve_forever,kwargs={'poll_interval':0.01})
-        self.thread.start()
+        server=make_server(('127.0.0.1',0),self.path,self.pin,self.secret,self.key,self.origin,lambda:self.now)
+        thread=threading.Thread(target=server.serve_forever,kwargs={'poll_interval':0.01})
+        thread.start()
+        self.server,self.thread=server,thread
         self.addCleanup(self.stop)
 
     def stop(self):
@@ -32,46 +35,85 @@ class StagingTest(unittest.TestCase):
             self.thread.join()
             self.server.server_close()
 
-    def request(self,path,auth=None,payload=None):
+    def request(self,path,method='GET',headers=None,body=None):
         c=HTTPConnection('127.0.0.1',self.server.server_port,timeout=2)
         try:
-            headers={} if auth is None else {'Authorization':auth}
-            if payload is not None: headers['Content-Type']='application/json'
-            c.request('GET' if payload is None else 'POST',path,
-                      None if payload is None else json.dumps(payload),headers)
+            c.request(method,path,body,headers or {})
             r=c.getresponse()
-            return r.status,r.read()
+            return r.status,dict(r.getheaders()),r.read()
         finally: c.close()
 
-    def test_auth_and_isolation(self):
+    def signin(self,pin=None,otp=None,origin=None):
+        return self.request('/login','POST',{'Origin':self.origin if origin is None else origin,
+            'Content-Type':'application/x-www-form-urlencoded'},
+            urlencode({'pin':self.pin if pin is None else pin,
+                       'otp':totp(self.raw,self.now//30) if otp is None else otp}))
+    def session(self):
+        status,headers,_=self.signin()
+        self.assertEqual(status,303)
+        ck=headers['Set-Cookie']
+        for flag in ('Secure','HttpOnly','SameSite=Strict','Path=/'):
+            self.assertIn(flag,ck)
+        return {'Cookie':ck.split(';')[0]}
+    def demo(self,sample):
+        return self.request('/api/demo/sample','POST',{'Authorization':'Bearer '+self.key,
+                            'Content-Type':'application/json'},json.dumps(sample))
+
+    def test_auth_origin_and_exact_two_factors(self):
         self.assertEqual(self.request('/healthz')[0],200)
-        self.assertEqual(self.request('/')[0],401)
-        self.assertEqual(self.request('/api/telemetry',self.bearer)[0],401)
-        self.assertEqual(self.request('/api/demo/sample',self.basic,self.sample)[0],401)
-        for p in ('/functions/v1/isp-router-commands','/api/commands','/api/subscribers'):
-            self.assertEqual(self.request(p,self.bearer,self.sample)[0],404)
+        self.assertEqual(self.request('/')[1]['Location'],'/login')
+        self.assertEqual(self.request('/api/telemetry')[0],401)
+        self.assertEqual(self.signin(origin='https://other.example.test')[0],403)
+        self.assertEqual(self.signin(pin='')[0],400)
+        self.assertEqual(self.signin(otp='')[0],400)
+        self.assertEqual(self.signin(pin='000000')[0],401)
+        self.assertEqual(self.signin(otp=totp(self.raw,self.now//30+90))[0],401)
+        self.assertEqual(self.request('/',headers=self.session())[0],200)
+        self.assertEqual(self.signin()[0],401)
 
-    def test_rejects_real_identity_and_extra_fields(self):
-        for sample in ({**self.sample,'device':'rb1100'},{**self.sample,'command':'bad'},
-                       {**self.sample,'ram_percent':float('nan')},{**self.sample,'cpu_percent':True}):
-            self.assertEqual(self.request('/api/demo/sample',self.bearer,sample)[0],400)
-
-    def test_fresh_stale_and_persistence(self):
-        self.assertEqual(self.request('/api/demo/sample',self.bearer,self.sample)[0],200)
+    def test_rate_limit_and_replay_survive_restart(self):
+        self.session()
         self.stop()
         self.start()
-        self.assertIn(b'22.5%',self.request('/',self.basic)[1])
-        data=json.loads(self.request('/api/telemetry',self.basic)[1])
-        self.assertEqual(data['devices'][0]['state'],'recent')
-        self.assertEqual(data['devices'][1]['state'],'waiting')
+        self.assertEqual(self.signin()[0],401)
+        for _ in range(3):
+            self.assertEqual(self.signin(pin='000000')[0],401)
+        self.assertEqual(self.signin(pin='000000')[0],429)
+        self.stop()
+        self.start()
+        self.now+=30
+        self.assertEqual(self.signin()[0],429)
+        self.now+=900
+        self.session()
+
+    def test_logout_and_expiry(self):
+        headers=self.session()
+        self.assertEqual(self.request('/logout','POST',{**headers,'Origin':self.origin})[0],303)
+        self.assertEqual(self.request('/api/telemetry',headers=headers)[0],401)
+        self.now+=30
+        headers=self.session()
+        self.now+=3601
+        self.assertEqual(self.request('/api/telemetry',headers=headers)[0],401)
+
+    def test_data_isolation_persistence_and_staleness(self):
+        for s in ({**self.sample,'device':'rb1100'},{**self.sample,'command':'bad'},
+                  {**self.sample,'ram_percent':float('nan')},{**self.sample,'cpu_percent':True}):
+            self.assertEqual(self.demo(s)[0],400)
+        self.assertEqual(self.demo(self.sample)[0],200)
+        for p in ('/functions/v1/isp-router-commands','/api/commands','/api/subscribers'):
+            self.assertEqual(self.request(p,'POST',{'Authorization':'Bearer '+self.key},'{}')[0],404)
+        self.stop()
+        self.start()
+        headers=self.session()
+        self.assertIn(b'22.5%',self.request('/',headers=headers)[2])
         self.now+=181
-        data=json.loads(self.request('/api/telemetry',self.basic)[1])
-        self.assertEqual(data['devices'][0]['state'],'stale')
-        self.assertIsNone(data['devices'][0]['cpu_percent'])
+        rows=json.loads(self.request('/api/telemetry',headers=headers)[2])['devices']
+        self.assertEqual(rows[0]['state'],'stale')
+        self.assertIsNone(rows[0]['cpu_percent'])
 
-    def test_credentials_cannot_overlap(self):
+    def test_totp_known_vector_and_setup_validation(self):
+        self.assertEqual(totp(self.raw,59//30),'287082')
         with self.assertRaises(ValueError):
-            make_server(('127.0.0.1',0),self.path,self.user,self.password,self.password)
-
-if __name__=='__main__':
-    unittest.main()
+            make_server(('127.0.0.1',0),self.path,self.pin,'bad-secret',self.key,self.origin)
+        with self.assertRaises(ValueError):
+            make_server(('127.0.0.1',0),self.path,self.pin,self.secret,self.key,'http://insecure.test')

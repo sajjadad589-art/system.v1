@@ -21,21 +21,41 @@ jobs:
           docker volume create isp-maram-ci >/dev/null
           trap 'docker rm -f isp-maram-ci >/dev/null 2>&1 || true; docker volume rm isp-maram-ci >/dev/null 2>&1 || true' EXIT
           # This service uses only locally generated CI fixture credentials.
-          export ISP_STAGE_USER=fixture
-          export ISP_STAGE_PASSWORD="$(openssl rand -hex 24)"
+          export ISP_STAGE_PIN=504792
+          export ISP_STAGE_TOTP_SECRET="$(python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode())')"
+          export ISP_STAGE_ORIGIN=https://isp.example.test
           export ISP_STAGE_INGEST_TOKEN="$(openssl rand -hex 24)"
           start() {
             docker run -d --name isp-maram-ci -p 127.0.0.1:19181:8080 -v isp-maram-ci:/data \
-              -e ISP_STAGE_USER -e ISP_STAGE_PASSWORD -e ISP_STAGE_INGEST_TOKEN isp-maram-trial:ci >/dev/null
+              -e ISP_STAGE_PIN -e ISP_STAGE_TOTP_SECRET -e ISP_STAGE_ORIGIN -e ISP_STAGE_INGEST_TOKEN isp-maram-trial:ci >/dev/null
             curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:19181/healthz >/dev/null
           }
           start
           test "$(docker exec isp-maram-ci id -u)" = "10001"
-          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:19181/)" = "401"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:19181/api/telemetry)" = "401"
           curl -fsS -H "Authorization: Bearer ${ISP_STAGE_INGEST_TOKEN}" -H 'Content-Type: application/json' \
             -d '{"device":"demo-rb1100","cpu_percent":42,"ram_percent":37,"uptime_seconds":1234}' \
             http://127.0.0.1:19181/api/demo/sample >/dev/null
           docker rm -f isp-maram-ci >/dev/null
           start
-          curl -fsS -u "$ISP_STAGE_USER:$ISP_STAGE_PASSWORD" http://127.0.0.1:19181/api/telemetry | python3 -c 'import json,sys; d=json.load(sys.stdin); assert any(r["device"]=="demo-rb1100" and r["cpu_percent"]==42 for r in d["devices"])'
+          cd maram-monitor
+          python3 - <<'PY'
+          import base64, json, os, time, urllib.parse
+          from http.client import HTTPConnection
+          from auth import totp
+          c=HTTPConnection('127.0.0.1',19181,timeout=4)
+          # The loopback connection is CI-only. Production requires HTTPS.
+          pin=os.environ['ISP_STAGE_PIN']
+          code=totp(base64.b32decode(os.environ['ISP_STAGE_TOTP_SECRET']),int(time.time())//30)
+          headers={'Origin':os.environ['ISP_STAGE_ORIGIN'],'Content-Type':'application/x-www-form-urlencoded'}
+          c.request('POST','/login',urllib.parse.urlencode({'pin':pin,'otp':code}),headers)
+          r=c.getresponse()
+          assert r.status==303,r.status
+          cookie=r.getheader('Set-Cookie').split(';')[0]
+          r.read()
+          c.request('GET','/api/telemetry',headers={'Cookie':cookie})
+          r=c.getresponse()
+          assert r.status==200,r.status
+          assert any(d['device']=='demo-rb1100' and d['cpu_percent']==42 for d in json.load(r)['devices'])
+          PY
           test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:19181/functions/v1/isp-router-commands)" = "404"

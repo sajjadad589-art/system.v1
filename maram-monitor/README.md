@@ -12,9 +12,20 @@ to that build directory, container port 8080, and HTTP health check `/healthz`. 
 a host port. Use a new restricted HTTPS host with a trusted certificate, ideally inside a private
 network or behind a source allowlist; allow the Coolify proxy to reach the container. Mount a
 new named volume at `/data`, writable only by container user 10001. Set:
-- `ISP_STAGE_USER`: dedicated staging username.
-- `ISP_STAGE_PASSWORD`: dedicated random base64url password at least 32 characters.
-- `ISP_STAGE_INGEST_TOKEN`: separately generated random base64url token at least 32 characters.
+- `ISP_STAGE_ORIGIN`: exact test HTTPS origin, no trailing slash.
+- `ISP_STAGE_PIN`: owner-chosen six ASCII digits, distinct from the authenticator code. Avoid obvious patterns.
+- `ISP_STAGE_TOTP_SECRET`: separately generated Base32 setup key (at least 20 random bytes, uppercase and no padding). Add it by setup key to an authenticator as time based, SHA-1, six digits, 30 seconds. Generate it privately, for example with `python3 -c "import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode())"`. Neither send the setup key nor share the screen containing it.
+- `ISP_STAGE_INGEST_TOKEN`: independent random base64url token of at least 32 characters. Keep it outside the user login flow.
+
+Remove the superseded `ISP_STAGE_USER` and `ISP_STAGE_PASSWORD` from this trial if previously entered.
+The login form requires PIN + current TOTP; it does not use Cloudflare or email.
+The same TOTP cannot be used twice. Five failed combinations trigger a shared, persistent
+15-minute lock. One-hour encrypted-in-transit, HttpOnly session cookies require trusted HTTPS.
+In Coolify, remove the generated HTTP domain and do not publish a host port. Retain the
+private persistent volume: it stores high-water marks and rate-limit state as well as telemetry.
+Keep the proxy restricted to the chosen hostname. For production, consider a separate edge request
+limit to reduce deliberate lockouts and reassess administrator authentication before enabling control.
+
 Enter credentials privately as runtime secrets, not in the image, GitHub, or chat. Never use
 either credential over untrusted HTTPS. No production configuration or exports are required.
 
