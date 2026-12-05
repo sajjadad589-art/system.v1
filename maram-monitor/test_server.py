@@ -145,10 +145,18 @@ class StagingTest(unittest.TestCase):
         self.assertEqual(rows['RB951']['source'],'rb951-pilot')
         self.assertEqual(rows['RB951']['cpu_percent'],22.5)
         self.assertEqual(rows['demo-rb951']['state'],'waiting')
+        page=self.request('/',headers=session)[2].decode()
+        self.assertIn('الأجهزة والراوترات',page)
+        self.assertIn('22.5%',page)
+        self.assertLess(page.index('>RB951<'),page.index('>demo-rb951<'))
+        self.assertIn('أوامر الراوتر والتنبيهات',page)
+        self.assertNotIn('supabase.co',page)
+        self.assertNotIn('src="http',page)
         self.now+=181
         rows=json.loads(self.request('/api/telemetry',headers=session)[2])['devices']
         self.assertEqual(rows[-1]['state'],'stale')
         self.assertIsNone(rows[-1]['cpu_percent'])
+        self.assertIn('العينة قديمة',self.request('/',headers=session)[2].decode())
         self.assertEqual(post(self.rb951_key,sample),200)
 
     def test_pilot_cannot_share_demo_token(self):

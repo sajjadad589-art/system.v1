@@ -14,6 +14,7 @@ import sqlite3
 import time
 from urllib.parse import parse_qs, urlsplit
 from auth import Auth, SESSION_TTL
+from dashboard import render_dashboard
 
 DEVICES = ('demo-rb951', 'demo-rb1100')
 METRICS = {'cpu_percent', 'ram_percent', 'uptime_seconds'}
@@ -136,23 +137,7 @@ def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_ke
             if self.path == '/api/telemetry':
                 self.send_content(200, {'mode':'pilot-read-only' if pilot is not None else 'synthetic-only', 'devices':rows})
                 return
-            def label(r):
-                if r['state'] != 'recent':
-                    return 'العينة قديمة' if r['state']=='stale' else 'بانتظار عينة'
-                return f"المعالج {r['cpu_percent']:g}% · الذاكرة {r['ram_percent']:g}%"
-            cards = ''.join('<article><h2 dir="ltr">'+html.escape(r['device'])+'</h2><p>'+
-                            html.escape(label(r))+'</p><small dir="ltr">'+html.escape(r['observed_at'] or '')+
-                            '</small></article>' for r in rows)
-            page = '''<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="30">
-<title>ISP Control | تجربة مرام</title><style>
-body{font:1.1rem system-ui;background:#111b2b;color:#e4f1ff;max-width:42rem;margin:2rem auto;padding:1rem}
-article{background:#1a293f;border-radius:1rem;padding:1rem;margin:1rem 0}h2{text-align:right}a{color:#a5daff}
-</style><h1>ISP Control على مرام</h1>
-<p>نسخة مراقبة للقراءة فقط، ولا ترسل أوامر لأي راوتر. الأجهزة التي تبدأ بـ demo بياناتها تجريبية. فقدان العينة لا يثبت انقطاع الإنترنت.</p>
-'''+cards+'<p><a href="/">تحديث القياسات</a></p><form method="post" action="/logout"><button>تسجيل الخروج</button></form></html>'
-            self.send_content(200, page, content='text/html')
+            self.send_content(200,render_dashboard(rows),content='text/html')
 
         def do_POST(self):
             if self.path in ('/login','/logout'):

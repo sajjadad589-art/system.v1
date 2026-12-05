@@ -81,3 +81,5 @@ report and compare CPU/RAM against the trusted local management view. Do not rep
 scripts, destinations, or schedulers as part of the first test. Roll back the isolated receiver by
 removing this runtime variable and redeploying; remove any separately authorized reporter at its
 source. This does not retire production Supabase.
+
+The Maram dashboard now uses the existing ISP Control palette and navigation layout for monitoring. Live and fabricated readings are shown separately. The view polls by refreshing every 30 seconds; this does not schedule the router to report. Unmigrated sections are labelled, not simulated as connected.

@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 WORKDIR /app
 RUN install -d -m 700 -o 10001 -g 10001 /data
-COPY server.py auth.py /app/
+COPY server.py auth.py dashboard.py /app/
 USER 10001:10001
 EXPOSE 8080
 ENV PYTHONUNBUFFERED=1
