@@ -3,3 +3,5 @@
 !maram-monitor/server.py
 !maram-monitor/auth.py
 !maram-monitor/dashboard.py
+!maram-monitor/legacy.css
+!maram-monitor/legacy-shell.html

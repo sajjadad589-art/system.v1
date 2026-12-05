@@ -83,3 +83,5 @@ removing this runtime variable and redeploying; remove any separately authorized
 source. This does not retire production Supabase.
 
 The Maram dashboard now uses the existing ISP Control palette and navigation layout for monitoring. Live and fabricated readings are shown separately. The view polls by refreshing every 30 seconds; this does not schedule the router to report. Unmigrated sections are labelled, not simulated as connected.
+
+The original ISP Control stylesheet and shell are carried from isp-control-web. The overview and Devices pages use their original card structures; inactive sections and command controls stay disabled. Legacy scripts and remote assets are not loaded. The original image server currently rejects the icon request, so an initials badge is used temporarily.

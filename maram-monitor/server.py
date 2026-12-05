@@ -14,7 +14,7 @@ import sqlite3
 import time
 from urllib.parse import parse_qs, urlsplit
 from auth import Auth, SESSION_TTL
-from dashboard import render_dashboard
+from dashboard import CSS, render_dashboard
 
 DEVICES = ('demo-rb951', 'demo-rb1100')
 METRICS = {'cpu_percent', 'ram_percent', 'uptime_seconds'}
@@ -61,7 +61,7 @@ def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_ke
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Referrer-Policy', 'same-origin')
-            self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+            self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
             for k,v in headers:
                 self.send_header(k,v)
             self.end_headers()
@@ -104,15 +104,18 @@ def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_ke
                     return
                 self.send_content(200, {'status':'ok', 'mode':'demo-read-only'})
                 return
+            if self.path=='/assets/legacy.css':
+                self.send_content(200,CSS,content='text/css')
+                return
             if self.path=='/login':
                 self.show_login()
                 return
-            if self.path not in ('/', '/api/telemetry'):
+            if self.path not in ('/', '/devices','/api/telemetry'):
                 self.send_content(404, {'error':'not_found'})
                 return
             try:
                 if not auth.session(self.cookie()):
-                    if self.path=='/':
+                    if self.path in ('/','/devices'):
                         self.send_content(303,{'status':'login_required'},headers=(('Location','/login'),))
                     else:
                         self.send_content(401,{'error':'authentication_required'})
@@ -137,7 +140,7 @@ def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_ke
             if self.path == '/api/telemetry':
                 self.send_content(200, {'mode':'pilot-read-only' if pilot is not None else 'synthetic-only', 'devices':rows})
                 return
-            self.send_content(200,render_dashboard(rows),content='text/html')
+            self.send_content(200,render_dashboard(rows,'devices' if self.path=='/devices' else 'dashboard'),content='text/html')
 
         def do_POST(self):
             if self.path in ('/login','/logout'):
