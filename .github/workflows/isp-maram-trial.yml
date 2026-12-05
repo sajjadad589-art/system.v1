@@ -17,7 +17,7 @@ jobs:
       - name: Build and verify non-root container and volume
         run: |
           set -euo pipefail
-          docker build -t isp-maram-trial:ci maram-monitor
+          docker build -t isp-maram-trial:ci .
           docker volume create isp-maram-ci >/dev/null
           trap 'docker rm -f isp-maram-ci >/dev/null 2>&1 || true; docker volume rm isp-maram-ci >/dev/null 2>&1 || true' EXIT
           # This service uses only locally generated CI fixture credentials.
