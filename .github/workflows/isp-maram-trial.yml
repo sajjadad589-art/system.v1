@@ -28,7 +28,18 @@ jobs:
           start() {
             docker run -d --name isp-maram-ci -p 127.0.0.1:19181:8080 -v isp-maram-ci:/data \
               -e ISP_STAGE_PIN -e ISP_STAGE_TOTP_SECRET -e ISP_STAGE_ORIGIN -e ISP_STAGE_INGEST_TOKEN isp-maram-trial:ci >/dev/null
-            curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:19181/healthz >/dev/null
+            for attempt in {1..25}; do
+              if curl --connect-timeout 1 --max-time 2 -fsS http://127.0.0.1:19181/healthz >/dev/null 2>&1; then
+                return 0
+              fi
+              if [ "$(docker inspect -f '{{.State.Running}}' isp-maram-ci)" != true ]; then
+                docker logs --tail 30 isp-maram-ci
+                return 1
+              fi
+              sleep 1
+            done
+            docker logs --tail 30 isp-maram-ci
+            return 1
           }
           start
           test "$(docker exec isp-maram-ci id -u)" = "10001"
