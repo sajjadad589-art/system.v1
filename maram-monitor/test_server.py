@@ -22,10 +22,11 @@ class StagingTest(unittest.TestCase):
         self.sample={'device':'demo-rb951','cpu_percent':22.5,'ram_percent':35,'uptime_seconds':400}
         self.rb951_key=None
         self.allow_import=False
+        self.roster_key=None
         self.start()
 
     def start(self):
-        server=make_server(('127.0.0.1',0),self.path,self.pin,self.secret,self.key,self.origin,lambda:self.now,rb951_key=self.rb951_key,allow_import=self.allow_import)
+        server=make_server(('127.0.0.1',0),self.path,self.pin,self.secret,self.key,self.origin,lambda:self.now,rb951_key=self.rb951_key,allow_import=self.allow_import,roster_key=self.roster_key)
         thread=threading.Thread(target=server.serve_forever,kwargs={'poll_interval':0.01})
         thread.start()
         self.server,self.thread=server,thread
@@ -195,3 +196,25 @@ class StagingTest(unittest.TestCase):
         rejected=urlencode({'snapshot':json.dumps(raw)})
         self.assertEqual(self.request(path,'POST',{**headers,**cookie},rejected)[0],400)
         self.assertIn(b'&lt;b&gt;Fixture&lt;/b&gt;',self.request('/subscribers',headers=cookie)[2])
+
+    def test_rb1100_roster_is_opt_in_and_only_accepts_minimum_fields(self):
+        path='/api/pilot/rb1100/subscribers'
+        sample={'accounts':[{'account':'fixture-pppoe','profile':'Basic','disabled':False}]}
+        def post(token,payload):
+            return self.request(path,'POST',{'Authorization':'Bearer '+token,
+                'Content-Type':'application/json'},json.dumps(payload))[0]
+        self.assertEqual(post(self.key,sample),404)
+        self.stop()
+        self.roster_key='z'*48
+        self.allow_import=True
+        self.start()
+        self.assertEqual(post(self.key,sample),401)
+        self.assertEqual(post(self.roster_key,{'accounts':[]}),400)
+        self.assertEqual(post(self.roster_key,{'accounts':[{**sample['accounts'][0],'password':'bad'}]}),400)
+        self.assertEqual(post(self.roster_key,sample),200)
+        auth=self.session()
+        body=self.request('/subscribers',headers=auth)[2]
+        self.assertIn(b'fixture-pppoe',body)
+        self.assertIn(b'RB1100',body)
+        self.assertNotIn(b'/subscribers/import',body)
+        self.assertEqual(self.request('/functions/v1/isp-router-commands','POST',{},'{}')[0],404)

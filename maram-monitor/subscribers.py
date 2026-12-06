@@ -5,7 +5,7 @@ from html import escape
 import json
 import re
 import sqlite3
-from uuid import UUID
+from uuid import UUID, uuid5
 
 FIELDS={'id','name','package','account_status','subscription_status','expires_at'}
 LIMIT=65536
@@ -75,9 +75,11 @@ class Snapshot:
             rows=c.execute('select name,package,account_status,subscription_status,expires_at from maram_subscribers order by name,id').fetchall()
         return (last[0] if last else None),rows
 
-def render_subscribers(snapshot,allow_import):
+def render_subscribers(snapshot,allow_import,router_enabled=False):
     as_of,rows=snapshot
     content='<div class="calm-head"><div><h1>إدارة المشتركين</h1><p>لقطة مؤرخة للقراءة فقط. ليست حالة اتصال مباشرة.</p></div></div>'
+    if router_enabled:
+        content=content.replace('إدارة المشتركين</h1>','إدارة المشتركين · RB1100</h1>').replace('لقطة مؤرخة للقراءة فقط. ليست حالة اتصال مباشرة.','القائمة من راوتر RB1100 للقراءة فقط. الحالة تعني تفعيل الحساب، وليست حالة اتصاله.')
     if as_of:
         content+='<div class="activity-strip">آخر لقطة: '+escape(as_of)+'</div>'
     localized={'ACTIVE':'فعال','EXPIRED':'منتهي','SUSPENDED':'موقوف','CANCELLED':'ملغى','PENDING':'بانتظار'}
@@ -94,3 +96,21 @@ def render_subscribers(snapshot,allow_import):
 <textarea class="input" rows="6" id="snapshot" name="snapshot" required maxlength="45000"></textarea><br>
 <button class="btn primary">استبدال لقطة مرام الحالية</button></form></div>'''
     return content
+
+ROSTER_NAMESPACE=UUID('81726707-8897-4df7-a02d-95cbe89d638f')
+
+def router_snapshot(raw,received):
+    """Normalize an outbound read-only RB1100 PPPoE account listing."""
+    msg=json.loads(raw)
+    if not isinstance(msg,dict) or set(msg)!={'accounts'} or not isinstance(msg['accounts'],list) or not 1<=len(msg['accounts'])<=250:
+        raise ValueError('invalid router snapshot')
+    accounts=[]
+    for row in msg['accounts']:
+        if not isinstance(row,dict) or set(row)!={'account','profile','disabled'} or type(row['disabled']) is not bool:
+            raise ValueError('invalid router fields')
+        account=label(row['account'],120)
+        profile=label(row['profile'],100,True)
+        accounts.append({'id':str(uuid5(ROSTER_NAMESPACE,account)), 'name':account,
+            'package':profile,'account_status':'SUSPENDED' if row['disabled'] else 'ACTIVE',
+            'subscription_status':None,'expires_at':None})
+    return json.dumps({'as_of':datetime.fromtimestamp(received,timezone.utc).isoformat(),'subscribers':accounts})

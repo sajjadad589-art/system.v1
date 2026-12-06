@@ -15,7 +15,7 @@ import time
 from urllib.parse import parse_qs, urlsplit
 from auth import Auth, SESSION_TTL
 from dashboard import CSS, render_dashboard
-from subscribers import Snapshot, render_subscribers, LIMIT as SNAPSHOT_LIMIT
+from subscribers import Snapshot, render_subscribers, router_snapshot, LIMIT as SNAPSHOT_LIMIT
 
 DEVICES = ('demo-rb951', 'demo-rb1100')
 METRICS = {'cpu_percent', 'ram_percent', 'uptime_seconds'}
@@ -30,7 +30,7 @@ def digest(value):
 def db(path):
     return sqlite3.connect(path, timeout=2)
 
-def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_key=None, allow_import=False):
+def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_key=None, allow_import=False, roster_key=None):
     u=urlsplit(origin)
     if u.scheme!='https' or not u.hostname or u.username or u.password or u.path or u.query or u.fragment or origin!=f'https://{u.netloc}':
         raise ValueError('Set the exact HTTPS ISP_STAGE_ORIGIN, without a trailing slash')
@@ -46,7 +46,12 @@ def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_ke
             device TEXT PRIMARY KEY, cpu REAL, ram REAL, uptime INTEGER, received REAL)''')
         c.execute('''CREATE TABLE IF NOT EXISTS latest_rb951 (
             id INTEGER PRIMARY KEY CHECK(id=1), cpu REAL, ram REAL, uptime INTEGER, received REAL)''')
-    snapshots=Snapshot(path)
+    if roster_key is not None and (not re.fullmatch(r'[A-Za-z0-9_-]{32,128}',roster_key)
+       or any(hmac.compare_digest(roster_key,k) for k in (key,secret,rb951_key or ''))):
+        raise ValueError('Set a distinct RB1100 roster token')
+    roster_bearer=digest('Bearer '+roster_key) if roster_key else None
+    allow_import=allow_import and roster_bearer is None
+    snapshots=Snapshot(path+'.rb1100' if roster_bearer is not None else path)
     bearer = digest('Bearer '+key)
 
     class Handler(BaseHTTPRequestHandler):
@@ -123,7 +128,7 @@ def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_ke
                         self.send_content(401,{'error':'authentication_required'})
                     return
                 if self.path=='/subscribers':
-                    page=render_subscribers(snapshots.page(),allow_import)
+                    page=render_subscribers(snapshots.page(),allow_import,roster_bearer is not None)
                     self.send_content(200,render_dashboard([], 'active',page),content='text/html')
                     return
                 with closing(db(path)) as c:
@@ -149,6 +154,27 @@ def make_server(address, path, pin, secret, key, origin, now=time.time, rb951_ke
             self.send_content(200,render_dashboard(rows,'devices' if self.path=='/devices' else 'dashboard'),content='text/html')
 
         def do_POST(self):
+            if self.path=='/api/pilot/rb1100/subscribers':
+                if not roster_bearer:
+                    self.send_content(404,{'error':'not_enabled'})
+                    return
+                if not self.authorized(roster_bearer):
+                    self.send_content(401,{'error':'authentication_required'})
+                    return
+                lengths=self.headers.get_all('Content-Length',[])
+                size=lengths[0] if len(lengths)==1 else ''
+                if (self.headers.get('Transfer-Encoding') or self.headers.get_content_type()!='application/json'
+                    or not re.fullmatch(r'[0-9]{1,5}',size) or not 1<=int(size)<=SNAPSHOT_LIMIT):
+                    self.send_content(400,{'error':'invalid_request'})
+                    return
+                try:
+                    snapshots.replace(router_snapshot(self.rfile.read(int(size)),now()))
+                    self.send_content(200,{'status':'accepted'})
+                except (ValueError,UnicodeError,OSError,RecursionError):
+                    self.send_content(400,{'error':'invalid_router_snapshot'})
+                except sqlite3.Error:
+                    self.send_content(503,{'error':'store_unavailable'})
+                return
             if self.path=='/subscribers/import':
                 if not allow_import:
                     self.send_content(404,{'error':'not_enabled'})
@@ -277,4 +303,5 @@ if __name__ == '__main__':
                 os.environ['ISP_STAGE_PIN'], os.environ['ISP_STAGE_TOTP_SECRET'],
                 os.environ['ISP_STAGE_INGEST_TOKEN'], os.environ['ISP_STAGE_ORIGIN'],
                 rb951_key=os.environ.get('ISP_RB951_TELEMETRY_TOKEN'),
-                allow_import=os.environ.get('ISP_STAGE_SUBSCRIBER_IMPORT')=='true').serve_forever()
+                allow_import=os.environ.get('ISP_STAGE_SUBSCRIBER_IMPORT')=='true',
+                roster_key=os.environ.get('ISP_RB1100_SUBSCRIBER_TOKEN')).serve_forever()
