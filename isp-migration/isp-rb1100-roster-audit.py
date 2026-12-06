@@ -13,12 +13,17 @@ PATTERNS = {
     "dmy": re.compile(r"(?<!\d)(\d{1,2})([-/])(\d{1,2})\2(\d{4})(?!\d)"),
 }
 PREFIX = "ISP_ROSTER|"
+# Historical RB1100 convention, not proof that this record has a usable expiry.
+DAY_PREFIX = re.compile(r"^\s*(0[1-9]|[12][0-9]|3[01])(?=\s|$)")
 
 def find_expiry(comment, fmt):
     comment = comment.translate(DIGITS)
     all_matches = [(kind, m) for kind, regex in PATTERNS.items() for m in regex.finditer(comment)]
+    possible_day = DAY_PREFIX.match(comment)
     if not all_matches:
-        return None, "missing_full_date"
+        return None, "possible_legacy_day" if possible_day else "missing_full_date"
+    if possible_day:
+        return None, "full_date_with_legacy_prefix"
     if len(all_matches) != 1:
         return None, "multiple_dates"
     kind, m = all_matches[0]
