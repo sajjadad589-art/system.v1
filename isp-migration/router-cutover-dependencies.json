@@ -1,0 +1,85 @@
+{
+  "purpose": "Dependency and deployment hold record; schema metadata only. This file does not run SQL or deploy.",
+  "original_release": "b39d6d499200fd600cd626e08013dbcf4fde5e00",
+  "router_path": [
+    "Maram",
+    "RB951",
+    "existing private connection",
+    "RB1100"
+  ],
+  "current_release": "Original HTML through authenticated read-only portal; no router command delivery",
+  "required_for_first_cutover": [
+    {
+      "rpc": "claim_next_router_command",
+      "referenced_relations": [
+        "private.isp_change_proposals",
+        "private.isp_change_state",
+        "private.isp_managed_commands",
+        "private.isp_mutation_dispatches",
+        "private.subscriber_secrets",
+        "public.packages",
+        "public.router_commands",
+        "public.subscribers",
+        "public.subscriptions"
+      ],
+      "required_functions": [
+        "private.isp_change_state",
+        "private.isp_managed_maintenance",
+        "public.normalize_router_commands",
+        "public.reconcile_router_desired_state"
+      ],
+      "relations_absent_in_empty_foundation": [
+        "private.isp_change_proposals",
+        "private.isp_change_state",
+        "private.isp_managed_commands",
+        "private.isp_mutation_dispatches"
+      ],
+      "functions_absent_in_empty_foundation": [
+        "private.isp_change_state",
+        "private.isp_managed_maintenance",
+        "public.normalize_router_commands",
+        "public.reconcile_router_desired_state"
+      ]
+    },
+    {
+      "rpc": "finish_router_command",
+      "referenced_relations": [
+        "private.isp_ping_rounds",
+        "public.audit_logs",
+        "public.router_commands",
+        "public.subscribers"
+      ],
+      "required_functions": [
+        "private.isp_managed_maintenance"
+      ],
+      "relations_absent_in_empty_foundation": [
+        "private.isp_ping_rounds"
+      ],
+      "functions_absent_in_empty_foundation": [
+        "private.isp_managed_maintenance"
+      ]
+    },
+    {
+      "rpc": "ingest_router_heartbeat",
+      "referenced_relations": [
+        "private.isp_network_probe_state",
+        "public.router_status_events",
+        "public.routers"
+      ],
+      "required_functions": [],
+      "relations_absent_in_empty_foundation": [
+        "private.isp_network_probe_state",
+        "public.router_status_events"
+      ],
+      "functions_absent_in_empty_foundation": []
+    }
+  ],
+  "pending_cutover": [
+    "Restore required schema without copying source records, old queues, secrets, or cron definitions.",
+    "Install the original authenticated router worker and register the intended router with fresh Maram credentials; do not publish general command or script-execution paths.",
+    "Account for pre-claim reconcile behavior before reattaching RB951: an empty queue by itself does not suppress newly derived expiry or reconciliation actions.",
+    "Import verified roster and expiry settings; blank dates remain active without automatic expiry. Ensure the test account remains undated.",
+    "Do not resume legacy polling or automatic expiry until its target, delivery scope, and date state are explicit. User does not want trial commands sent."
+  ],
+  "blocker": "No authenticated Maram or private router control session available to the Dot."
+}
